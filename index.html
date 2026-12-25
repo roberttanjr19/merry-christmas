@@ -16,8 +16,10 @@
 :root{color-scheme:light;--cream:#f3eadb;--wine:#6b1015;--gold:#ecc58c}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--cream)}
-body{margin:0;color:var(--wine);font:600 clamp(21px,1vw + 16px,25px)/1.5 "Cormorant Garamond",Garamond,Georgia,serif;overflow-x:clip;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
-#sky{position:fixed;inset:0;width:100%;height:100lvh;display:block}
+body{margin:0;position:relative;color:var(--wine);font:600 clamp(21px,1vw + 16px,25px)/1.5 "Cormorant Garamond",Garamond,Georgia,serif;overflow-x:clip;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
+#stage{position:absolute;inset:0;overflow:hidden;contain:strict}
+#sky{position:absolute;left:0;top:0;width:100%;display:block;will-change:transform}
+#screen{position:fixed;top:0;height:100lvh;width:0;visibility:hidden}
 main{position:relative}
 section{min-height:100svh;display:flex;flex-direction:column;padding:58svh 44px 17svh max(28px,7vw)}
 #everyone,#friends,#end{color:var(--cream)}
@@ -39,7 +41,7 @@ p:last-child{margin-bottom:0}
 @keyframes beat{0%{transform:scaleY(.25)}40%{transform:scaleY(.9)}70%{transform:scaleY(.45)}100%{transform:scaleY(1)}}
 #hero h1{animation:rise 2.4s .9s cubic-bezier(.16,1,.3,1) both}
 #hero p{margin-top:.7em;animation:rise 2.4s 1.4s cubic-bezier(.16,1,.3,1) both}
-@keyframes rise{from{opacity:0;filter:blur(8px)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
 @media(min-width:820px) and (orientation:landscape){
   section{justify-content:center;padding:18svh 53vw 18svh 8vw}
   #music{right:28px;top:20px}
@@ -49,7 +51,7 @@ p:last-child{margin-bottom:0}
 </style>
 </head>
 <body>
-<canvas id="sky" aria-hidden="true"></canvas>
+<div id="stage" aria-hidden="true"><canvas id="sky"></canvas></div><div id="screen"></div>
 <button id="music" type="button" aria-pressed="false"><span>Play music</span><i aria-hidden="true"><b></b><b></b><b></b><b></b></i></button>
 <audio id="song" loop preload="auto" playsinline></audio>
 <main>
@@ -97,23 +99,27 @@ const smooth=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x);};
 
 /* ---------- Five pictures, each drawn in one stroke ----------
    A picture says where the point u (0..1) of its stroke sits: x, y, z.
-   Every stroke starts where the ribbon comes in and ends where it leaves. */
-const N=1100;
+   Every stroke starts where the ribbon comes in and ends where it leaves.
+   Phones get fewer points: the lines are just as smooth at that size. */
+const small=min(screen.width,screen.height)<700, N=small?640:1100, WAY=small?300:520, LEG=N+WAY, Q=N/1100;
+let gx=0,gy=0,gz=0;                                                          // where the last point landed
+const set=(x,y,z)=>{gx=x;gy=y;gz=z;};
 
 function ornament(u,turn){
   const r=.62, y0=-.16, top=y0+r;
-  if(u<.1) return [0, mix(2.6,top+.17,u/.1), 0];                              // thread
-  if(u<.15){ const a=(u-.1)/.05*TAU*1.5; return [sin(a)*.055, top+.115+cos(a)*.055, 0]; } // ring
-  if(u<.17) return [0, mix(top+.06,top,(u-.15)/.02), 0];
-  if(u<.76){ const k=(u-.17)/.59, lat=PI/2-k*PI, a=k*TAU*5+turn;             // wound round the ball
-    return [cos(lat)*cos(a)*r, y0+sin(lat)*r-cos(lat)*sin(a)*.06, cos(lat)*sin(a)*r]; }
-  const a=(u-.76)/.24*TAU*1.035; return [sin(a)*r, y0-cos(a)*r, .05];               // outline
+  if(u<.1) return set(0, mix(2.6,top+.17,u/.1), 0);                           // thread
+  if(u<.15){ const a=(u-.1)/.05*TAU*1.5; return set(sin(a)*.055, top+.115+cos(a)*.055, 0); } // ring
+  if(u<.17) return set(0, mix(top+.06,top,(u-.15)/.02), 0);
+  if(u<.76){ const k=(u-.17)/.59, lat=PI/2-k*PI, a=k*TAU*5+turn, cl=cos(lat), sa=sin(a);   // wound round the ball
+    return set(cl*cos(a)*r, y0+sin(lat)*r-cl*sa*.06, cl*sa*r); }
+  const a=(u-.76)/.24*TAU*1.035; set(sin(a)*r, y0-cos(a)*r, .05);             // outline
 }
 function tree(u,turn){
-  const h=clamp(u/.9), a=h*TAU*5.5+turn, r=.03+.66*h**1.05, side=abs(cos(a));
-  const x=r*cos(a), z=r*sin(a), y=.7-1.3*h-.17*r*side**4-z*.13;
+  const h=clamp(u/.9), a=h*TAU*5.5+turn, r=.03+.66*h**1.05, ca=cos(a), c2=ca*ca;
+  const x=r*ca, z=r*sin(a), y=.7-1.3*h-.17*r*c2*c2-z*.13;
+  if(u<.86) return set(x,y,z);
   const k=smooth(.86,.93,u), v=clamp((u-.9)/.1);                              // curls into the trunk
-  return [mix(x,.1*sin(v*PI)*(1-v),k), mix(y,-.6-.32*v,k), mix(z,.5,k)];
+  set(mix(x,.1*sin(v*PI)*(1-v),k), mix(y,-.6-.32*v,k), mix(z,.5,k));
 }
 function curve(P,step=.04){ const out=[]; for(let i=0;i<P.length-1;i++){
   const a=P[max(0,i-1)],b=P[i],d=P[i+1],e=P[min(P.length-1,i+2)];
@@ -131,197 +137,226 @@ const houseLine=even(curve([[-.98,-.61],[-.6,-.6],[-.24,-.6],[-.115,-.53],[-.105
 const bowLine=even(curve([[-.56,-.98],[-.36,-.72],[-.3,-.42],[-.12,-.14],[.02,.02],[.3,.3],[.68,.46],[.86,.26],[.66,.0],[.3,-.08],[0,.0],[-.3,-.08],[-.66,.0],[-.86,.26],[-.68,.46],[-.3,.3],[-.02,.02],[.12,-.14],[.3,-.42],[.36,-.72],[.56,-.98]]),N,4);
 const tips=(long,short,by)=>Array.from({length:9},(_,n)=>{ const a=n*PI/4+by, q=n%2?short:long[(n/2)%4]; return [sin(a)*q,cos(a)*q+.06]; });
 const starLine=even([...tips([.86,.56,.98,.56],.135,0),...tips([.36,.36,.36,.36],.135,PI/4)],N,4);
-const flat=P=>(u,a)=>{const [x,y]=P[Math.round(u*(N-1))];return [x*cos(a),y,.35+x*sin(a)*.6];};
-const shapes=[ornament,tree,flat(houseLine),flat(bowLine),flat(starLine)];
+const flats=[houseLine,bowLine,starLine].map(P=>new Float32Array(P.flat()));
 const weight=[.044,.066,.044,.082,.04];
 
-/* ---------- Layout. Everything below is measured down the whole page. ---------- */
-let W=1,H=1,V=1,px=1,wide=false,tops=[],S=1,cx=0,cy=0;
+/* ---------- Layout. Everything below is measured down the whole page.
+   The canvas is a little taller than the screen and moves with the page, so the drawing
+   and the words always scroll together, even when the phone is busy. */
+let W=1,H=1,V=1,PAD=0,cam=0,px=1,limit=small?2:2,wide=false,tops=[],S=1,cx=0,cy=0;
+const holder=document.getElementById('stage'), probe=document.getElementById('screen');
 function measure(){
-  W=cv.clientWidth;H=cv.clientHeight;V=sections[0].offsetHeight||H;wide=W>=820&&W>H;px=min(devicePixelRatio||1,2.5);
-  cv.width=Math.round(W*px);cv.height=Math.round(H*px);
+  W=holder.clientWidth;H=probe.offsetHeight||innerHeight;V=sections[0].offsetHeight||H;wide=W>=820&&W>H;
+  PAD=Math.round(H*.16);px=min(devicePixelRatio||1,limit);
+  cv.style.height=H+PAD*2+'px';
+  const w=Math.round(W*px),h=Math.round((H+PAD*2)*px); if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
   tops=sections.map(s=>s.offsetTop);
   S=wide?min(V*.34,W*.2):min(V*.192,W*.41); cx=wide?W*.73:W/2; cy=wide?V*.5:V*.33;
+  holder.style.background=`linear-gradient(${ground.map((g,i)=>`${g} ${tops[i]}px ${i<4?tops[i+1]+'px':'100%'}`).join(',')})`;
+  layWays();
 }
 
 /* ---------- The one ribbon ----------
    Picture, then the way down, then the next picture, and so on, as a single track.
    The ribbon slides along it: its front end runs ahead, its tail lets go behind. */
-const WAY=520, LEG=N+WAY;
-function place(n,u){
-  const p=shapes[n](u,turns[n]); let x=p[0],y=p[1];
-  if(n===0){ const d=y-2.6; x=p[0]*cos(swing)-d*sin(swing); y=2.6+p[0]*sin(swing)+d*cos(swing); }
-  const q=5/(5-p[2]); return [cx+x*q*S, tops[n]+cy-y*q*S, p[2]];
+const face=Array.from({length:5},()=>({turn:0,c:1,s:0})), hang={c:1,s:0};
+function place(n,k){                                                          // point k (0..N-1) of picture n, in page pixels
+  const f=face[n];
+  if(n===0){ ornament(k/(N-1),f.turn); const d=gy-2.6, x=gx; gx=x*hang.c-d*hang.s; gy=2.6+x*hang.s+d*hang.c; }
+  else if(n===1) tree(k/(N-1),f.turn);
+  else { const P=flats[n-2], i=(k|0)*2, x=P[i]; gx=x*f.c; gy=P[i+1]; gz=.35+x*f.s*.6; }
+  const q=5/(5-gz); gx=cx+gx*q*S; gy=tops[n]+cy-gy*q*S;
 }
-function wayDown(n){                                                          // from picture n to picture n+1
-  const [ax,ay]=place(n,1),[bx,by]=place(n+1,0),T=tops[n+1],P=[[ax,ay]];
-  if(wide){ const m=(ay+by)/2;
-    P.push([ax+W*.05,mix(ay,by,.2)]);
-    if(bx<cx-S*.3) P.push([cx+W*.1,mix(ay,by,.45)],[cx-W*.03,mix(ay,by,.66)],[bx-W*.05,by-V*.13]);
-    else P.push([cx+W*.075,mix(ay,by,.42)],[cx-W*.05,mix(ay,by,.72)]);
-  } else {                                                                    // on phones it keeps to the margin, clear of the words
-    const edge=W-19, a=ay+V*.1, b=T+V*.02;
-    P.push([mix(ax,edge,.66),ay+V*.035],[edge,a]);
-    const steps=max(1,Math.round((b-a)/(V*.17))); for(let i=1;i<steps;i++) P.push([edge+(i%2?5:-5),mix(a,b,i/steps)]);
-    P.push([edge-2,b]);
-    if(bx<cx-S*.3) P.push([W*.7,T+V*.085],[W*.27,T+V*.1],[W*.08,T+V*.19],[max(12,bx-W*.12),by-V*.07]); else P.push([W*.7,T+V*.082],[W*.4,by-V*.055],[W*.39,by-V*.02]);
+const ways=[];
+function layWays(){                                                           // the way down is laid once, then only its ends follow the pictures
+  for(const f of face){f.turn=0;f.c=1;f.s=0;} hang.c=1;hang.s=0;
+  for(let n=0;n<4;n++){
+    place(n,N-1); const ax=gx,ay=gy; place(n+1,0); const bx=gx,by=gy,T=tops[n+1],P=[[ax,ay]];
+    if(wide){
+      P.push([ax+W*.05,mix(ay,by,.2)]);
+      if(bx<cx-S*.3) P.push([cx+W*.1,mix(ay,by,.45)],[cx-W*.03,mix(ay,by,.66)],[bx-W*.05,by-V*.13]);
+      else P.push([cx+W*.075,mix(ay,by,.42)],[cx-W*.05,mix(ay,by,.72)]);
+    } else {                                                                  // on phones it keeps to the margin, clear of the words
+      const edge=W-19, a=ay+V*.1, b=T+V*.02;
+      P.push([mix(ax,edge,.66),ay+V*.035],[edge,a]);
+      const steps=max(1,Math.round((b-a)/(V*.17))); for(let i=1;i<steps;i++) P.push([edge+(i%2?5:-5),mix(a,b,i/steps)]);
+      P.push([edge-2,b]);
+      if(bx<cx-S*.3) P.push([W*.7,T+V*.085],[W*.27,T+V*.1],[W*.08,T+V*.19],[max(12,bx-W*.12),by-V*.07]); else P.push([W*.7,T+V*.082],[W*.4,by-V*.055],[W*.39,by-V*.02]);
+    }
+    P.push([bx,by]);
+    ways[n]={xy:new Float32Array(even(curve(P,.05),WAY,Math.round(9*Q)).flat()),ax,ay,bx,by,dax:0,day:0,dbx:0,dby:0};
   }
-  P.push([bx,by]);
-  return even(curve(P,.05),WAY,9);
 }
 
-let count=0; const CAP=LEG*3;
-const X=new Float32Array(CAP),Y=new Float32Array(CAP),Z=new Float32Array(CAP),K=new Float32Array(CAP),B=new Float32Array(CAP),O=new Float32Array(CAP),A=new Float32Array(CAP),E=new Float32Array(CAP),sum=new Float64Array(CAP+1);
-let firstIndex=0;
+const CAP=LEG*3, F=()=>new Float32Array(CAP);
+const X=F(),Y=F(),Z=F(),K=F(),B=F(),O=F(),A=F(),E=F(),X1=F(),Y1=F(),LX=F(),LY=F(),RX=F(),RY=F(),sum=new Float64Array(CAP+1),tone=new Uint8Array(CAP);
+let count=0,firstIndex=0;
 function build(st,time,intro){
   // the front runs down with your scroll, the winding takes its time, the tail lets go last
   const part=(x,a,b)=>floor(x)+smooth(a,b,x-floor(x)), f=st-floor(st);
   const front=intro<1&&st<.001?intro*(N-1):N-1+(WAY+1)*part(lead,0,.72)+(N-1)*part(st,.22,1), tail=LEG*(floor(st)+f**1.7);
-  const from=Math.ceil(tail), to=clamp(floor(front),from,4*LEG+N-1); firstIndex=from; count=0;
-  const ways=[], sy=scrollY;
-  for(let i=from;i<=to&&count<CAP;i++){
+  let from=Math.ceil(tail), to=clamp(floor(front),from,4*LEG+N-1); to=min(to,from+CAP-1);
+  firstIndex=from; count=0;
+  for(let leg=floor(from/LEG);leg<=floor(to/LEG)&&leg<4;leg++){ const w=ways[leg];
+    place(leg,N-1); w.dax=gx-w.ax; w.day=gy-w.ay; place(leg+1,0); w.dbx=gx-w.bx; w.dby=gy-w.by; }
+  for(let i=from;i<=to;i++){
     const leg=floor(i/LEG), k=i-leg*LEG, j=count++;
-    if(k<N){ const u=k/(N-1), p=place(leg,u); X[j]=p[0];Y[j]=p[1]-sy;Z[j]=p[2];
-      B[j]=weight[leg]*(.34+.66*smooth(-.45,.3,p[2]))*(leg===0?.2+.8*smooth(.1,.16,u):1); O[j]=0; }
-    else { const v=(k-N+1)/(WAY+1), p=(ways[leg]||=wayDown(leg))[k-N]; X[j]=p[0];Y[j]=p[1]-sy;Z[j]=.4;
-      B[j]=mix(weight[leg],weight[leg+1],v)*.9; const e=smooth(wide?.12:.62,wide?.34:.74,v)*(1-smooth(.84,.97,v)); O[j]=e; A[j]=v*(wide?13:19)+.4; }
+    if(k<N){ place(leg,k); X[j]=gx;Y[j]=gy-cam;Z[j]=gz;
+      B[j]=weight[leg]*(.34+.66*smooth(-.45,.3,gz))*(leg===0&&k<N*.17?.2+.8*smooth(.1,.16,k/(N-1)):1); O[j]=0; }
+    else { const v=(k-N+1)/(WAY+1), w=ways[leg], g=(k-N)*2, a=1-smooth(0,.35,v), b=smooth(.65,1,v);
+      X[j]=w.xy[g]+w.dax*a+w.dbx*b; Y[j]=w.xy[g+1]+w.day*a+w.dby*b-cam; Z[j]=.4;
+      B[j]=mix(weight[leg],weight[leg+1],v)*.9; O[j]=smooth(wide?.12:.62,wide?.34:.74,v)*(1-smooth(.84,.97,v)); A[j]=v*(wide?13:19)+.4; }
   }
-  const moving=max(1-smooth(.75,1,intro),smooth(0,.16,abs(st-Math.round(st))));
-  for(let i=0;i<count;i++){ const g=(i+firstIndex)%LEG;
-    E[i]=max(moving*max(exp(-(count-1-i)/210),.8*exp(-i/210)),g>=N?(wide?.5:.1)*smooth(0,120,g-N)*smooth(0,120,LEG-g):0); }
-  for(let pass=0;pass<2;pass++) for(const V0 of [X,Y]){                        // corners open up where it is loose
-    sum[0]=0; for(let i=0;i<count;i++) sum[i+1]=sum[i]+V0[i];
-    for(let i=0;i<count;i++){ const m=min(Math.round(46*E[i]),i,count-1-i); if(m>0) V0[i]=(sum[i+m+1]-sum[i-m])/(2*m+1); } }
-  { const x=X.slice(0,count), y=Y.slice(0,count);
-    for(let i=0;i<count;i++){ const a=max(0,i-6),b=min(count-1,i+6),tx=x[b]-x[a],ty=y[b]-y[a],l=hypot(tx,ty)||1,q=i+firstIndex;
-      const amp=S*(.13*E[i]*sin(q*.017-time*2.3)+.011*sin(q*.0125-time*1.2));
-      X[i]-=ty/l*amp; Y[i]+=tx/l*amp; X[i]+=drag*S*.07*sin(y[i]/V*4.5+time*1.4); } }
-  if(tapT<3&&count>20){ const x=X.slice(0,count), y=Y.slice(0,count), ring=S*.055*exp(-tapT*2.4)*sin(tapT*15);   // plucked by a tap
+  // fabric: loose near the moving ends, always breathing a little
+  const moving=max(1-smooth(.75,1,intro),smooth(0,.16,abs(st-Math.round(st)))), len=210*Q, soft=120*Q;
+  let any=false;
+  for(let i=0;i<count;i++){ let e=0; const g=(i+firstIndex)%LEG;
+    if(moving>0){ const a=count-1-i; if(a<len*4) e=exp(-a/len); if(i<len*4) e=max(e,.8*exp(-i/len)); e*=moving; }
+    if(g>=N) e=max(e,(wide?.5:.1)*smooth(0,soft,g-N)*smooth(0,soft,LEG-g));
+    E[i]=e; if(e>.02) any=true; }
+  if(any) for(let pass=0;pass<4;pass++){ const T=pass%2?Y:X;                  // corners open up where it is loose
+    for(let i=0;i<count;i++) sum[i+1]=sum[i]+T[i];
+    for(let i=0;i<count;i++){ const m=Math.round(46*Q*E[i]); if(m>0){ const a=max(0,i-m), b=min(count,i+m+1); T[i]=(sum[b]-sum[a])/(b-a); } } }
+  { X1.set(X.subarray(0,count)); Y1.set(Y.subarray(0,count)); const d=max(2,Math.round(14*Q)), sway=drag*S*.07, far=150*Q;
+    for(let i=0;i<count;i++){ const a=max(0,i-d),b=min(count-1,i+d),tx=X1[b]-X1[a],ty=Y1[b]-Y1[a],l=sqrt(tx*tx+ty*ty)||1,q=(i+firstIndex)/Q;
+      const e=E[i]>.004?E[i]*smooth(0,far,count-1-i)*(firstIndex>0?smooth(0,far,i):1):0, amp=S*((e?.12*e*sin(q*.0135-time*2.3):0)+.011*sin(q*.0125-time*1.2));
+      X[i]-=ty/l*amp; Y[i]+=tx/l*amp; if(sway) X[i]+=sway*sin((Y1[i]+cam)/V*4.5+time*1.4); } }
+  if(tapT<3&&count>20){ X1.set(X.subarray(0,count)); Y1.set(Y.subarray(0,count)); const ring=S*.055*exp(-tapT*2.4)*sin(tapT*15);   // plucked by a tap
     for(let i=4;i<count-4;i++){ const d=(i+firstIndex-tapI)/N, amp=ring*exp(-((d*5)**2))*cos(d*48);
-      const tx=x[i+4]-x[i-4], ty=y[i+4]-y[i-4], l=hypot(tx,ty)||1; X[i]-=ty/l*amp; Y[i]+=tx/l*amp; } }
-  const open=wide?V*.026:V*.015;
+      const tx=X1[i+4]-X1[i-4], ty=Y1[i+4]-Y1[i-4], l=sqrt(tx*tx+ty*ty)||1; X[i]-=ty/l*amp; Y[i]+=tx/l*amp; } }
+  const open=wide?V*.026:V*.015, d=max(2,Math.round(3*Q)), end=34*Q;
   for(let i=0;i<count;i++){
-    const j=min(count-1,i+3), h=max(0,i-3), dx=X[j]-X[h], dy=Y[j]-Y[h], l=hypot(dx,dy)||1;
-    const nib=abs((dx*sin(.42)-dy*cos(.42))/l), tip=.1+.9*smooth(0,34,i)*smooth(0,34,count-1-i);
-    const pen=max(.8,S*B[i]*(.13+.87*nib**1.6)*tip)*.5;                       // a broad pen: thick one way, thin the other
-    K[i]=O[i]?mix(pen,cos(A[i])*open*tip,O[i]):pen;                           // and a slow twist where it hangs free
+    const j=min(count-1,i+d), h=max(0,i-d), dx=X[j]-X[h], dy=Y[j]-Y[h], l=sqrt(dx*dx+dy*dy)||1, ux=dx/l, uy=dy/l;
+    const nib=abs(ux*.4078-uy*.9131), tip=i<end||count-1-i<end?.1+.9*smooth(0,end,i)*smooth(0,end,count-1-i):1;
+    const pen=max(.8,S*B[i]*(.13+.87*nib**1.6)*tip)*.5, twist=O[i]?cos(A[i]):0;   // a broad pen: thick one way, thin the other
+    const w=O[i]?mix(pen,twist*open*tip,O[i]):pen, k=w+(w<0?-.35:.35); K[i]=w;     // and a slow twist where it hangs free
+    LX[i]=X[i]-uy*k; LY[i]=Y[i]+ux*k; RX[i]=X[i]+uy*k; RY[i]=Y[i]-ux*k;
+    const glint=.5+.5*sin((i+firstIndex)/N*26+uy*2.2-time*.7);
+    const lit=clamp(mix(.16+.62*glint*glint*(.35+.65*smooth(-.3,.4,Z[i])),.25+.6*twist*twist,O[i]));
+    tone[i]=O[i]?Math.round(24*lit):3*Math.round(8*lit);
   }
 }
 const shade=(lo,hi)=>Array.from({length:25},(_,n)=>`rgb(${lo.map((v,j)=>mix(v,hi[j],n/24)|0)})`);
 const red=[shade([112,14,24],[218,66,70]),shade([84,8,16],[150,28,36])], gold=[shade([186,138,82],[254,236,200]),shade([146,102,56],[206,162,108])];
-const L=[],R=[],tone=new Uint8Array(CAP);
-function edges(time){
-  for(let i=0;i<count;i++){
-    const j=min(count-1,i+2),h=max(0,i-2),dx=X[j]-X[h],dy=Y[j]-Y[h],l=hypot(dx,dy)||1,k=K[i]+(K[i]<0?-.35:.35);
-    L[i]=[X[i]-dy/l*k,Y[i]+dx/l*k]; R[i]=[X[i]+dy/l*k,Y[i]-dx/l*k];
-    const glint=.5+.5*sin((i+firstIndex)/N*26+dy/l*2.2-time*.7);
-    tone[i]=Math.round(24*clamp(mix(.16+.62*glint**2*(.35+.65*smooth(-.3,.4,Z[i])),.25+.6*abs(cos(A[i]))**2,O[i])));
-  }
-}
-function ribbon(silk){
-  for(const near of [false,true]){                                            // far side of the winding first
-    let key=null;
+// Red silk on cream, gold on the dark pages. It changes over behind the satin wave.
+const silks=[...red,...gold];
+function ribbon(){
+  const top=-40, bottom=H+PAD*2+40;
+  for(let i=0;i<count;i++){ let n=under; for(const w of waves) if(Y[i]>w.y[max(0,min(w.y.length-1,(X[i]/STEP|0)+1))]) n=w.i;
+    B[i]=(ground[n]===CREAM?0:2)+(K[i]<0?1:0); }
+  for(let near=0;near<2;near++){                                              // far side of the winding first
+    let key=-1;
     for(let i=0;i<count-1;i++){
-      if((Z[i]>-.02)!==near||max(Y[i],Y[i+1])<-60||min(Y[i],Y[i+1])>H+60){ if(key!==null){c.fill();key=null;} continue; }
-      const back=K[i]+K[i+1]<0?1:0, now=tone[i]+back*100;
-      if(now!==key){ if(key!==null) c.fill(); key=now; c.fillStyle=silk[back][tone[i]]; c.beginPath(); }
-      const n=min(count-1,i+2), q=[L[i],L[n],R[n],R[i]];                       // each piece overlaps the next, so no seams
-      let area=0; for(let v=0;v<4;v++){const o=q[(v+1)%4];area+=q[v][0]*o[1]-o[0]*q[v][1];} if(area<0) q.reverse();
-      c.moveTo(q[0][0],q[0][1]); for(let v=1;v<4;v++) c.lineTo(q[v][0],q[v][1]); c.closePath();
+      if((Z[i]>-.02?1:0)!==near||(Y[i]<top&&Y[i+1]<top)||(Y[i]>bottom&&Y[i+1]>bottom)){ if(key>=0){c.fill();key=-1;} continue; }
+      const now=tone[i]+B[i]*100, n=i+2<count?i+2:count-1;                     // each piece overlaps the next, so no seams
+      if(now!==key){ if(key>=0) c.fill(); key=now; c.fillStyle=silks[B[i]][tone[i]]; c.beginPath(); }
+      const ax=LX[i],ay=LY[i],bx=LX[n],by=LY[n],ex=RX[n],ey=RY[n],fx=RX[i],fy=RY[i];
+      c.moveTo(ax,ay);
+      if((ex-ax)*(fy-by)-(fx-bx)*(ey-ay)>0){ c.lineTo(bx,by);c.lineTo(ex,ey);c.lineTo(fx,fy); } else { c.lineTo(fx,fy);c.lineTo(ex,ey);c.lineTo(bx,by); }
     }
-    if(key!==null) c.fill();
+    if(key>=0) c.fill();
   }
 }
 
 /* Small things that wait for the ribbon to settle */
 function star4(x,y,r,col){ c.fillStyle=col;c.beginPath();
   for(let n=0;n<16;n++){const a=n/16*TAU-PI/2,q=n%2?r*.075:n%4?r*.36:n%8?r*.62:r; c.lineTo(x+cos(a)*q,y+sin(a)*q*(n===8?1.35:1));} c.fill(); }
-const dust=Array.from({length:150},()=>({a:Math.random()*TAU,q:.28+Math.random()**1.6,r:.4+Math.random()*1.2,p:Math.random()*9}));
+const dust=Array.from({length:small?90:150},()=>({a:Math.random()*TAU,q:.28+Math.random()**1.6,r:.4+Math.random()*1.2,p:Math.random()*9}));
 const shown=(st,n)=>smooth(n-.09,n-.01,st)*(1-smooth(n+.01,n+.07,st));
 function extras(st,time){
   const t=shown(st,1), b=shown(st,3);
-  if(t>0){ const oy=tops[1]-scrollY; c.globalAlpha=t; star4(cx,oy+cy-S*.94,S*.21*(.5+.5*t)*(1+.05*sin(time*2)),GOLD);
-    for(let n=0;n<13;n++){ const p=place(1,.2+n*.052); if(p[2]<.06) continue; const x=p[0],y=p[1]-scrollY;
-      const g=smooth(.06,.16,p[2])*t, r=S*(.026+.016*((n*7)%5)/4)*g, d=S*.05*g, sw=sin(time*1.4+n)*S*.006;
+  if(t>0){ const oy=tops[1]-cam; c.globalAlpha=t; star4(cx,oy+cy-S*.94,S*.21*(.5+.5*t)*(1+.05*sin(time*2)),GOLD);
+    for(let n=0;n<13;n++){ place(1,(.2+n*.052)*(N-1)); if(gz<.06) continue; const x=gx,y=gy-cam,z=gz;
+      const g=smooth(.06,.16,z)*t, r=S*(.026+.016*((n*7)%5)/4)*g, d=S*.05*g, sw=sin(time*1.4+n)*S*.006;
       c.strokeStyle=GOLD;c.lineWidth=.8;c.beginPath();c.moveTo(x,y);c.lineTo(x+sw,y+d);c.stroke();
       c.fillStyle=n%3?CREAM:'#d8434a';c.beginPath();c.arc(x+sw,y+d+r,r,0,TAU);c.fill(); } }
-  if(b>0){ const y=tops[3]-scrollY+cy-S*.01, w=S*.075*b, g=c.createLinearGradient(cx-w,0,cx+w,0); c.globalAlpha=b;
+  if(b>0){ const y=tops[3]-cam+cy-S*.01, w=S*.075*b, g=c.createLinearGradient(cx-w,0,cx+w,0); c.globalAlpha=b;
     g.addColorStop(0,gold[0][4]);g.addColorStop(.4,gold[0][22]);g.addColorStop(1,gold[0][2]);
     c.fillStyle=g;c.beginPath();c.ellipse(cx,y,w,S*.095*b,0,0,TAU);c.fill(); }
   c.globalAlpha=1;
 }
 function starlight(st,time){                                                  // glow and gold dust round the last star
-  const e=smooth(3.7,4,st); if(!e) return; const y=tops[4]-scrollY+cy-S*.06;
+  const e=smooth(3.7,4,st), y=tops[4]-cam+cy-S*.06; if(!e||y-S*1.5>H+PAD*2) return;
   const g=c.createRadialGradient(cx,y,0,cx,y,S*1.5); g.addColorStop(0,`rgba(240,205,140,${.3*e})`);g.addColorStop(.35,`rgba(120,150,110,${.13*e})`);g.addColorStop(1,'rgba(11,42,36,0)');
   c.fillStyle=g; c.fillRect(cx-S*1.5,y-S*1.5,S*3,S*3); c.fillStyle='#f8dfae';
-  for(const d of dust){ const q=S*d.q*(1.5-.5*e), a=d.a+time*.03; c.globalAlpha=e*(.25+.6*abs(sin(time*.7+d.p)));
-    c.beginPath();c.arc(cx+cos(a)*q,y+sin(a)*q,d.r,0,TAU);c.fill(); }
+  for(let band=0;band<4;band++){ c.globalAlpha=e*(.3+band*.18); c.beginPath();      // four brightnesses, drawn together
+    for(const d of dust){ if(min(3,abs(sin(time*.7+d.p))*4|0)!==band) continue; const q=S*d.q*(1.5-.5*e), a=d.a+time*.03, x=cx+cos(a)*q, z=y+sin(a)*q;
+      c.moveTo(x+d.r,z); c.arc(x,z,d.r,0,TAU); } c.fill(); }
   c.globalAlpha=1;
 }
 
 /* ---------- Scroll, touch and time ---------- */
-let drag=0,lastY=0,stage=0,speed=0,lead=0,leadV=0,spin=.6,push=0,vel=0,swing=0,swingV=0,tapT=9,tapI=0,last=0,t0=0,turns=[0,0,0,0,0];
+let drag=0,lastY=0,stage=0,speed=0,lead=0,leadV=0,spin=.6,push=0,vel=0,swing=0,swingV=0,tapT=9,tapI=0,last=0,t0=0;
 function target(){ const y=scrollY; let i=0; while(i<3&&y>=tops[i+1]-1) i++;
   return i+clamp((1-(tops[i+1]-y)/V-.05)/.8); }                               // each picture holds still for a while round its own page
 const button=document.getElementById('music'), song=document.getElementById('song');
 
 /* The colour wipe: a satin wave of its own, folding as it carries the next colour up */
-const wipe=(i,x,time)=>{ const b=tops[i]-scrollY, k=clamp(b/H), m=sin(PI*k), t=x/W*2-1;
-  return b+H*(-.056*t*m+(.012+.034*m)*sin(t*2.6+i*2+time*.5+k*3)+.007*sin(t*6-time*.8)-.06*(1-k)); };
-function satin(i,time){
-  const b=tops[i]-scrollY; if(b<-H*.1||b>H*1.15) return;
-  const k=clamp(b/H), m=sin(PI*k), hw=(wide?H*.046:H*.029)*(.75+m*1.25), step=max(3,W/240), pts=[];
-  for(let x=-hw*2;x<=W+hw*2+step;x+=step){
-    const f=x/W*(wide?5.5:3.6)+i*1.3+b/H*4+time*.3, w=f+.75*sin(f*2);         // long faces, quick turns
-    pts.push([x,wipe(i,x,time),cos(w),sin(w)]);
+const STEP=10; let waves=[],under=0;
+function findWaves(time){                                                     // which colour changes are near the screen, and their edges
+  waves=[]; under=0;
+  for(let i=1;i<5;i++){ const b=tops[i]-lastY; if(b<-H*.35){under=i;continue;} if(b>H*1.35) break;
+    const k=clamp(b/H), m=sin(PI*k), y=[], base=tops[i]-cam-.06*(1-k)*H;
+    for(let x=-STEP;x<=W+STEP*2;x+=STEP){ const t=x/W*2-1; y.push(base+H*(-.056*t*m+(.012+.034*m)*sin(t*2.6+i*2+time*.5+k*3)+.007*sin(t*6-time*.8))); }
+    waves.push({i,b,k,m,y}); }
+}
+const waveAt=(w,x)=>{ const p=clamp(x/STEP+1,0,w.y.length-1.001), n=p|0; return mix(w.y[n],w.y[n+1],p-n); };
+function satin(w,time){
+  if(w.b<-H*.1||w.b>H*1.2) return;
+  const {i,b,m}=w, hw=(wide?H*.046:H*.029)*(.75+m*1.25), step=max(5,W/200);
+  // two silks, each painted once: the light runs across it as a gradient
+  const x0=-hw*2, x1=W+hw*2+step, light=[c.createLinearGradient(x0,0,x1,0),c.createLinearGradient(x0,0,x1,0)];
+  const up=[],down=[],P=[]; let n=0;
+  for(let x=x0;x<=x1;x+=step,n++){
+    const f=x/W*(wide?5.5:3.6)+i*1.3+b/H*4+time*.3, a=f+.75*sin(f*2), k=cos(a), s=sin(a), y=waveAt(w,x), ex=s*hw*.2, ey=(k+.05)*hw;   // long faces, quick turns
+    if(n%3===0){ const t=Math.round(24*clamp(clamp(.5+.5*sin(s*2.4+.6+x/W*2))**3*.85+.08)), at=clamp((x-x0)/(x1-x0)); light[0].addColorStop(at,red[0][t]); light[1].addColorStop(at,gold[0][t]); }
+    P.push(x,y,ex,ey); up.push(x-ex*.84,y-ey*.84); down.push(x+ex*.84,y+ey*.84);
   }
-  const at=(p,q)=>[p[0]+q*p[3]*hw*.2,p[1]+q*(p[2]+.05)*hw];
-  for(let n=0;n<pts.length-1;n++){
-    const p=pts[n],q=pts[n+1],l=clamp(.5+.5*sin(p[3]*2.4+.6+p[0]/W*2)),d=at(p,-1),e=at(q,-1),g=at(q,1),h=at(p,1);
-    c.fillStyle=(p[2]>0?red:gold)[0][Math.round(24*clamp(l**3*.85+.08))];
-    c.beginPath();c.moveTo(d[0]-.6,d[1]);c.lineTo(e[0]+.6,e[1]);c.lineTo(g[0]+.6,g[1]);c.lineTo(h[0]-.6,h[1]);c.fill();
-  }
-  c.lineWidth=max(.8,hw*.03); c.strokeStyle='rgba(255,236,205,.5)';
-  for(const side of [-.84,.84]){ c.beginPath(); pts.forEach((p,n)=>c[n?'lineTo':'moveTo'](...at(p,side))); c.stroke(); }
+  for(let side=0;side<2;side++){ c.fillStyle=light[side]; c.beginPath();
+    for(let q=0;q<P.length-4;q+=4){ const m0=P[q+3]+P[q+7]; if((m0>0?0:1)!==side) continue;
+      const ax=P[q]-.6,ay=P[q+1],ex=P[q+2],ey=P[q+3],bx=P[q+4]+.6,by=P[q+5],fx=P[q+6],fy=P[q+7];
+      c.moveTo(ax-ex,ay-ey); if(side){ c.lineTo(ax+ex,ay+ey);c.lineTo(bx+fx,by+fy);c.lineTo(bx-fx,by-fy); } else { c.lineTo(bx-fx,by-fy);c.lineTo(bx+fx,by+fy);c.lineTo(ax+ex,ay+ey); } }
+    c.fill(); }
+  c.lineWidth=max(.8,hw*.03); c.strokeStyle='rgba(255,236,205,.5)'; c.beginPath();
+  for(const e of [up,down]) for(let n=0;n<e.length;n+=2) n?c.lineTo(e[n],e[n+1]):c.moveTo(e[n],e[n+1]);
+  c.stroke();
 }
 
+let touched=0,skip=false,slow=0,seen=0,shownWord=[];
 function frame(now){
-  now/=1000; t0||=now; const dt=min(.05,now-last||.016); last=now;
-  const time=calm?5:now-t0, goal=target();
+  if(!calm) requestAnimationFrame(frame);
+  now/=1000; t0||=now; const time=calm?5:now-t0, goal=target();
+  const busy=calm||time<4.5||now-touched<.7||abs(goal-stage)>.002||tapT<2.5;
+  if(!busy&&(skip=!skip)) return;                                             // at rest, half the frames are plenty
+  const gap=now-last, dt=min(.05,gap||.016); last=now;
   if(calm) stage=lead=Math.round(goal);
   else { const w=4.2; speed+=(w*w*(goal-stage)-2*w*speed)*dt; stage=clamp(stage+speed*dt,0,4);   // follows calmly, never jumps
     const q=11; leadV+=(q*q*(goal-lead)-2*q*leadV)*dt; lead=clamp(lead+leadV*dt,0,4);
     if(abs(goal-lead)<.0004&&abs(leadV)<.001){lead=goal;leadV=0;}
     if(abs(goal-stage)<.0004&&abs(speed)<.001){stage=goal;speed=0;} spin+=dt*.3; }
-  const v=clamp((scrollY-lastY)/V/dt,-1.6,1.6); lastY=scrollY; drag+=(v-drag)*(1-exp(-dt*4)); if(calm) drag=0;
+  const y=scrollY, v=clamp((y-lastY)/V/dt,-1.6,1.6); lastY=y; drag+=(v-drag)*(1-exp(-dt*4)); if(calm||abs(drag)<.002) drag=0;
   push+=vel*dt; vel*=exp(-dt*2.2); swingV+=(-swing*7-swingV*.6)*dt; swing+=swingV*dt; tapT+=dt;
-  const sway=.32*sin(time*.5)+.6*sin(push);
-  turns=[spin+push,spin+push,sway*.7,sway*.7,sway*.9];
-  const intro=calm?1:smooth(0,1,clamp((time-.3)/3.6));
-  build(stage,time,intro); edges(time);
+  const sway=.32*sin(time*.5)+.6*sin(push), t=[spin+push,spin+push,sway*.7,sway*.7,sway*.9];
+  for(let n=0;n<5;n++){ face[n].turn=t[n]; face[n].c=cos(t[n]); face[n].s=sin(t[n]); } hang.c=cos(swing); hang.s=sin(swing);
 
+  cam=Math.round(y)-PAD; cv.style.transform=`translate3d(0,${cam}px,0)`;
+  build(stage,time,calm?1:smooth(0,1,clamp((time-.3)/3.6))); findWaves(time);
   c.setTransform(px,0,0,px,0,0);
-  for(let i=0;i<5;i++){
-    const a=i?tops[i]-scrollY:-H, b=i<4?tops[i+1]-scrollY:H*2; if(b<-H*.2||a>H*1.2) continue;
-    c.save(); c.beginPath();
-    if(i) for(let x=-8;x<=W+8;x+=8) c.lineTo(x,wipe(i,x,time)); else {c.lineTo(-9,-9);c.lineTo(W+9,-9);}
-    if(i<4) for(let x=W+8;x>=-16;x-=8) c.lineTo(x,wipe(i+1,x,time)); else {c.lineTo(W+9,H+9);c.lineTo(-9,H+9);}
-    c.closePath(); c.clip();
-    c.fillStyle=ground[i]; c.fillRect(0,0,W,H);
-    if(i===4) starlight(stage,time);
-    ribbon(ground[i]===CREAM?red:gold);                                       // red silk on cream, gold on the dark pages
-    c.restore();
-  }
-  extras(stage,time);
-  for(let i=1;i<5;i++) satin(i,time);
-  let at=0; for(let i=1;i<5;i++) if(wipe(i,W-40,time)<36) at=i;
-  button.classList.toggle('light',ground[at]!==CREAM); button.classList.toggle('small',scrollY>V*.25);
-  for(const {el,n} of words) el.style.opacity=n?1-smooth(.2,.62,(tops[n]-scrollY)/V):1;
-  if(!calm) requestAnimationFrame(frame);
+  c.fillStyle=ground[under]; c.fillRect(0,0,W,H+PAD*2);
+  for(const w of waves){ c.fillStyle=ground[w.i]; c.beginPath();
+    w.y.forEach((e,n)=>c.lineTo((n-1)*STEP,e)); c.lineTo(W+STEP*2,H+PAD*2+9); c.lineTo(-STEP,H+PAD*2+9); c.fill(); }
+  starlight(stage,time); ribbon(); extras(stage,time);
+  for(const w of waves) satin(w,time);
+
+  let at=under; for(const w of waves) if(waveAt(w,W-40)-PAD<36) at=w.i;
+  button.classList.toggle('light',ground[at]!==CREAM); button.classList.toggle('small',y>V*.25);
+  words.forEach(({el,n},i)=>{ const o=n?Math.round(50*(1-smooth(.2,.62,(tops[n]-y)/V)))/50:1; if(shownWord[i]!==o){shownWord[i]=o;el.style.opacity=o;} });
+
+  if(!calm&&time>1&&now-touched<.5&&gap<.25){ slow+=gap; if(++seen===40){ if(slow/40>.038&&limit>1.3){ limit=max(1.25,limit*.75); measure(); } slow=seen=0; } }   // an older phone gets a lighter picture
 }
 const redraw=()=>{ if(calm) requestAnimationFrame(frame); };
-addEventListener('scroll',redraw,{passive:true});
-const ro=new ResizeObserver(()=>{measure();redraw();}); ro.observe(document.body); ro.observe(cv);
+addEventListener('scroll',()=>{touched=performance.now()/1000;redraw();},{passive:true});
+const ro=new ResizeObserver(()=>{measure();redraw();}); ro.observe(document.body); ro.observe(probe);
 
 /* Music plays only when asked, and rests when the page is hidden.
    First choice is the ordinary player; if a phone or app refuses it, the same song goes through Web Audio. */
@@ -355,11 +390,11 @@ document.addEventListener('visibilitychange',()=>{ if(!wanted) return;
 
 let down=null;
 addEventListener('pointerdown',e=>{ if(!e.target.closest('button')) down={x:e.clientX,y:e.clientY,lx:e.clientX,moved:0};});
-addEventListener('pointermove',e=>{ if(!down||calm) return;
+addEventListener('pointermove',e=>{ if(!down||calm) return; touched=performance.now()/1000;
   const dx=e.clientX-down.lx; down.lx=e.clientX; down.moved+=abs(dx); push-=dx*.008; vel=-dx*.25; swingV+=dx*.002; });
 addEventListener('pointerup',e=>{
   if(down&&!calm&&down.moved<8&&abs(e.clientY-down.y)<8){
-    let best=1e9; for(let i=0;i<count;i++){const d=hypot(X[i]-e.clientX,Y[i]-e.clientY); if(d<best){best=d;tapI=i+firstIndex;}}
+    let best=1e9; for(let i=0;i<count;i++){const d=hypot(X[i]-e.clientX,Y[i]-PAD-e.clientY); if(d<best){best=d;tapI=i+firstIndex;}}
     tapT=0; swingV+=(e.clientX<cx?-1:1)*.22; }
   down=null; });
 addEventListener('pointercancel',()=>{down=null;});
